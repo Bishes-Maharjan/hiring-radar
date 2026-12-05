@@ -1,5 +1,8 @@
 # ⚡ Hiring Radar
 
+TL;DR 
+I made this because I hate scrolling through linkedin for relevant job posts. So I basically made an app that sends me an email every 7am in the morning if it found something for me.
+
 **Hiring Radar** is an autonomous, single-user Next.js application (App Router) designed to find, score, and surface hidden **LinkedIn hiring feed posts** (e.g. _"We're hiring a backend engineer, send your CV to..."_) rather than formal job board listings.
 
 It runs daily at **07:00 AM Nepal Time (01:15 AM UTC)**, evaluates posts against your specific profile, stores high-match roles in Neon Postgres, delivers a curated daily email digest, and provides an authenticated dashboard with **1-Click Apply with Gmail**.
