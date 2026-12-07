@@ -4,6 +4,7 @@ import {
   recordSeenKeys,
   pruneOldSeenKeys,
 } from "../db/repository";
+import { getConfig } from "./config";
 
 export interface PersistResult {
   persistedCount: number;
@@ -24,31 +25,34 @@ export async function persistPipelineResults(
   );
 
   let persistedCount = 0;
+  const config = getConfig();
 
   for (const post of hiringPosts) {
     try {
-      await upsertHiringPost({
-        dedupeKey: post.dedupeKey,
-        url: post.url,
-        urlKind: post.urlKind,
-        snippet: post.snippet,
-        postedAt: post.postedAt,
-        foundAt: post.foundAt,
-        sourceQuery: post.sourceQuery,
-        isHiringPost: true,
-        role: post.role,
-        company: post.company,
-        location: post.location,
-        workMode: post.workMode,
-        experienceLevel: post.experienceLevel,
-        applyType: post.applyType,
-        applyValue: post.applyValue,
-        fitScore: post.fitScore,
-        reason: post.reason,
-        draftSubject: post.draftSubject,
-        draftBody: post.draftBody,
-      });
-      persistedCount++;
+      if (post.fitScore >= config.MIN_SCORE) {
+        await upsertHiringPost({
+          dedupeKey: post.dedupeKey,
+          url: post.url,
+          urlKind: post.urlKind,
+          snippet: post.snippet,
+          postedAt: post.postedAt,
+          foundAt: post.foundAt,
+          sourceQuery: post.sourceQuery,
+          isHiringPost: true,
+          role: post.role,
+          company: post.company,
+          location: post.location,
+          workMode: post.workMode,
+          experienceLevel: post.experienceLevel,
+          applyType: post.applyType,
+          applyValue: post.applyValue,
+          fitScore: post.fitScore,
+          reason: post.reason,
+          draftSubject: post.draftSubject,
+          draftBody: post.draftBody,
+        });
+        persistedCount++;
+      }
     } catch (err) {
       console.error(`❌ Failed to upsert post ${post.dedupeKey}:`, err);
     }
