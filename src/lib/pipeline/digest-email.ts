@@ -116,12 +116,15 @@ export async function sendDailyDigest(
     lowScoreLeads,
     pipelineErrors,
   );
+  const totalOtherScanned =
+    (otherLeads?.length ?? 0) + (lowScoreLeads?.length ?? 0);
+
   const subject =
     pipelineErrors.length > 0
       ? `🚨 [FAILED] Hiring Radar: ${pipelineErrors.length} API error(s) occurred - ${dateFormatted}`
       : matches.length > 0
-        ? `Hiring Radar: ${matches.length} match${matches.length === 1 ? "" : "es"} (${otherLeads.length} other scanned) - ${dateFormatted}`
-        : `Hiring Radar: 0 top matches (${otherLeads.length} leads scanned) - ${dateFormatted}`;
+        ? `Hiring Radar: ${matches.length} match${matches.length === 1 ? "" : "es"} (${totalOtherScanned} other scanned) - ${dateFormatted}`
+        : `Hiring Radar: 0 top matches (${totalOtherScanned} leads scanned) - ${dateFormatted}`;
 
   // 3. Handle DRY_RUN mode: save to out/preview.html
   if (config.DRY_RUN) {
