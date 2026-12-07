@@ -188,6 +188,7 @@ Return valid JSON adhering strictly to the response schema.`;
  * Builds the user prompt containing the indexed list of posts and exact schema instructions.
  */
 function buildBatchPrompt(posts: CandidatePost[]): string {
+  const config = getConfig();
   const formatted = posts
     .map(
       (p, idx) => `--- POST INDEX ${idx} ---
@@ -218,8 +219,8 @@ ${p.snippet}
       },
       "fitScore": 1 to 10,
       "reason": "1-2 sentences explaining why this score was assigned",
-      "draftSubject": "Application email subject line (required if fitScore >= 5 and isHiringPost is true, else null)",
-      "draftBody": "110-170 word tailored cold application email (required if fitScore >= 5 and isHiringPost is true, else null)"
+      "draftSubject": "Application email subject line (required if fitScore >= ${config.MIN_SCORE} and isHiringPost is true, else null)",
+      "draftBody": "110-170 word tailored cold application email (required if fitScore >= ${config.MIN_SCORE} and isHiringPost is true, else null)"
     }
   ]
 }
