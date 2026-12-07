@@ -7,7 +7,7 @@ import { persistPipelineResults } from "./persist";
 import { sendDailyDigest } from "./digest-email";
 import { startRun, finishRun } from "../db/repository";
 import { CandidatePost, PipelineRunResult } from "./types";
-import { RawDiscoveredLead } from "../email/template";
+import { LowScoreHiringLead, RawDiscoveredLead } from "../email/template";
 
 /**
  * Main Daily Pipeline Orchestrator.
@@ -68,7 +68,7 @@ export async function runDailyPipeline(): Promise<PipelineRunResult> {
     newCandidatesCount = newCandidates.length;
 
     let otherLeads: RawDiscoveredLead[] = [];
-
+    let lowScoreHiringLeads: LowScoreHiringLead[] = [];
     if (newCandidates.length === 0) {
       console.log(
         "ℹ️ No new unseen posts found in this run. Moving to email check...",
@@ -94,9 +94,16 @@ export async function runDailyPipeline(): Promise<PipelineRunResult> {
           .filter((p) => p.fitScore >= config.MIN_SCORE)
           .map((p) => p.dedupeKey),
       );
-
+      lowScoreHiringLeads = hiringPosts.filter((p) => p.fitScore < config.MIN_SCORE).map((l) => ({
+        url: l.url,
+        snippet: l.snippet,
+        sourceQuery: l.sourceQuery,
+        reason: l.reason || "Low fit score",
+        fitScore: l.fitScore,
+        dedupeKey: l.dedupeKey,
+      }));
       otherLeads = newCandidates
-        .filter((c) => !highMatchKeys.has(c.dedupeKey))
+        .filter((c) => !highMatchKeys.has(c.dedupeKey) && !lowScoreHiringLeads.some(p => p.dedupeKey === c.dedupeKey))
         .map((c) => ({
           url: c.url,
           snippet: c.snippet,
@@ -105,13 +112,13 @@ export async function runDailyPipeline(): Promise<PipelineRunResult> {
     }
 
     // 8. Generate & Send Email Digest (or out/preview.html in DRY_RUN)
-    const emailResult = await sendDailyDigest(otherLeads, pipelineWarnings);
+    const emailResult = await sendDailyDigest(otherLeads, lowScoreHiringLeads, pipelineWarnings);
     emailSent = emailResult.emailSent;
   } catch (err: unknown) {
     pipelineError = err instanceof Error ? err.message : String(err);
     console.error("❌ Fatal error during pipeline execution:", pipelineError);
     try {
-      await sendDailyDigest([], [pipelineError]);
+      await sendDailyDigest([], [], [pipelineError]);
     } catch {
       // Fail-soft if email dispatch itself fails
     }

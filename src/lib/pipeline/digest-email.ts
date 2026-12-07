@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 import { getConfig } from "./config";
 import { getPostsForEmailDigest, markPostsAsEmailed } from "../db/repository";
-import { generateDigestHtml, RawDiscoveredLead } from "../email/template";
+import { generateDigestHtml, LowScoreHiringLead, RawDiscoveredLead } from "../email/template";
 
 export interface DigestEmailResult {
   emailSent: boolean;
@@ -80,6 +80,7 @@ export function sanitizeMailAddresses(
  */
 export async function sendDailyDigest(
   otherLeads: RawDiscoveredLead[] = [],
+  lowScoreLeads: LowScoreHiringLead[] = [],
   pipelineErrors: string[] = [],
 ): Promise<DigestEmailResult> {
   const config = getConfig();
@@ -112,6 +113,7 @@ export async function sendDailyDigest(
     matches,
     config.NEXT_PUBLIC_APP_URL,
     otherLeads,
+    lowScoreLeads,
     pipelineErrors,
   );
   const subject =
