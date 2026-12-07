@@ -356,6 +356,8 @@ export const EMPTY_SETTINGS = {
   linkedinUrl: "",
   portfolioUrl: null,
   personalDescription: "",
+  skills: "",
+  rankingPrompt: "",
   updatedAt: new Date(),
 } satisfies Settings;
 
@@ -389,6 +391,8 @@ export async function updateSettings(
       linkedinUrl: data.linkedinUrl ?? "",
       portfolioUrl: data.portfolioUrl ?? null,
       personalDescription: data.personalDescription ?? "",
+      skills: data.skills ?? "",
+      rankingPrompt: data.rankingPrompt ?? "",
     },
     update: data,
   });

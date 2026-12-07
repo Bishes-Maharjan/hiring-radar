@@ -1,265 +1,331 @@
-# ⚡ Hiring Radar
+# Hiring Radar
 
-**Hiring Radar** is an autonomous, single-user Next.js application (App Router) designed to find, score, and surface hidden **LinkedIn hiring feed posts** (e.g. _"We're hiring a backend engineer, send your CV to..."_) rather than formal job board listings.
+Hiring Radar is a **single-owner** Next.js app. It searches Google for LinkedIn hiring posts, drops posts it has already seen, asks Gemini to score them against **your** profile, stores the matches, and emails you a daily digest.
 
-It runs daily at **07:00 AM Nepal Time (01:15 AM UTC)**, evaluates posts against your specific profile, stores high-match roles in Neon Postgres, delivers a curated daily email digest, and provides an authenticated dashboard with **1-Click Apply with Gmail**.
+It is not a multi-user product. One deploy, one Google account, one Neon database, one SerpApi key. If someone else wants it, they clone the repo and bring their own keys. Two people on the same deploy would share the SerpApi quota and write into the same tables.
 
-Everything is architected to run permanently on **100% free tiers**.
-
----
-
-## 🎯 Candidate Context & Targeting
-
-- **Target Roles:** Backend Engineering, Full-Stack TypeScript, and AI/LLM Engineering.
-- **Location:** Kathmandu / Lalitpur, Nepal (Onsite/Hybrid) and Global Remote.
-- **Candidate Tech Stack:** TypeScript, Node.js, NestJS, Next.js, Python, FastAPI, PostgreSQL, Prisma, MongoDB, BullMQ, WebSockets/WebRTC, RAG (Pinecone), n8n automation, Whisper, Remotion, and Gemini Vision.
-- **Fit Scoring Strategy:**
-  - **High Score (9–10):** Junior/Mid roles with NestJS, Node.js, PostgreSQL, FastAPI, or RAG in Nepal or Remote.
-  - **Medium Score (7–8):** Full-stack TypeScript or Python automation roles with adjacent stacks.
-  - **Low Score (1–3):** Senior-only (5+ years) or unrelated technologies (Java Enterprise, PHP/WordPress, Ruby, C++).
+The live site is one person's job search. This README is the setup for the next person who clones it.
 
 ---
 
-## 🛠️ Stack & Architecture
+## What you get
 
-- **Framework:** Next.js 16 (App Router, React 19, Server Components by default, Turbopack, Tailwind CSS).
-- **Database:** Neon Serverless PostgreSQL with Prisma ORM.
-- **Search Engine:** SerpApi Google Search (`engine=google`, `google_domain=google.com.np`, `gl=np`, `hl=en`, `tbs=qdr:d`).
-- **LLM Evaluation:** Official Google GenAI SDK (`@google/genai`) using `gemini-2.5-flash` with structured JSON output and prompt-injection defenses.
-- **Email Digest:** Nodemailer + Gmail App Password delivering a daily curated summary.
-- **Authentication:** Password gate via Next.js 16 Proxy + signed 30-day `httpOnly` JWT session cookie.
-- **Validation & Testing:** Strict Zod validation for external data and Vitest test suite.
-- **Automation:** GitHub Actions cron (`15 1 * * *`) + Vercel Serverless Function (`maxDuration = 60`).
+- A dashboard of hiring posts with fit score, reason, and a drafted application email.
+- A manual **Run Pipeline Now** button, plus a daily Vercel Cron at 01:15 UTC (07:00 Nepal time).
+- Sign-in locked to one verified Google account (`OWNER_EMAIL`).
+- A Settings page that the pipeline will not run without:
+  - personal experience
+  - skills
+  - a ranking prompt (the 1–10 fit rubric)
 
----
-
-## 💰 Free-Tier Quota Budgeting
-
-| Service               | Free Tier Limit                 | Hiring Radar Consumption                                             | Safety Margin                 |
-| :-------------------- | :------------------------------ | :------------------------------------------------------------------- | :---------------------------- |
-| **SerpApi**           | 250 searches / month            | 6 queries / day &times; 30 days = **180 searches / month**           | 70 spare queries (28% buffer) |
-| **Google Gemini API** | 15 RPM / 1,500 requests / day   | Batched in chunks of 10 = **1–2 API calls / day**                    | < 0.2% of daily limit         |
-| **Neon Postgres**     | 0.5 GB storage                  | Only hiring matches saved; non-hiring `SeenKey` pruned after 45 days | Uses < 5 MB                   |
-| **Gmail SMTP**        | 500 emails / day                | 1 digest email / day to yourself                                     | 100% inbox placement          |
-| **GitHub Actions**    | 2,000 minutes / month           | 1 curl job / day (takes ~10 seconds)                                 | Uses < 5 minutes / month      |
-| **Vercel**            | 100 GB-hrs serverless execution | Daily run takes ~12–18 seconds                                       | Well within Hobby tier limits |
+Hiring detection, apply-link extraction, the JSON schema, and the email shape stay in code. Only the fit rubric is editable, so a prompt change cannot break saving posts.
 
 ---
 
-## 🧩 Pipeline Architecture
+## Free-tier budget
+
+The defaults are sized for free tiers. Change them in `.env` and `queries.json` if your plan is different.
+
+| Service | Typical free limit | What this app uses | What to watch |
+| --- | --- | --- | --- |
+| SerpApi | 250 searches / month | One search per query per run. `queries.json` has 7 queries and `MAX_QUERIES_PER_RUN` defaults to 7, so a daily run is about **210 searches / month**. | Set `MAX_QUERIES_PER_RUN=6` (about 180/month) if you want a larger spare. A second user on the same key will exhaust the month. |
+| Gemini | About 1,500 requests / day on the free tier | Posts are scored **10 at a time**, so a normal day is 1–2 calls. | A bad ranking prompt still costs a call. The app refuses to run if Settings are empty, which avoids burning calls on a blank profile. |
+| Neon Postgres | 0.5 GB on the free plan | Only confirmed hiring posts are stored. Rejected posts are a `SeenKey` row, pruned after 45 days. | Use the **pooled** connection string on Vercel. |
+| Gmail SMTP | 500 emails / day | One digest to `MAIL_TO`. | Needs a Google App Password, not your normal Gmail password. |
+| Vercel | Hobby serverless limits | One cron invocation a day. The route sets `maxDuration = 60`. | Hobby cron is once per day. The schedule in `vercel.json` is already daily. |
+
+---
+
+## How a run works
 
 ```
-[SerpApi Google Search (6 queries)]
-               │
-               ▼
-[Deduplication & Snowflake Date Derivation]
-  ├── Clean URL: Extracts activity snowflake ID -> derive postedAt = BigInt(id) >> 22n
-  ├── Wrapped URL: Follows 302 redirect or hashes snippet -> postedAt = null
-  └── Age Cutoff: Drops posts older than MAX_POST_AGE_DAYS (5 days)
-               │
-               ▼
-[Database Seen Filter]
-  └── Queries existing keys in Post and SeenKey tables (skips already-processed posts)
-               │
-               ▼
-[Fail-Soft Guest Enrichment]
-  └── Fetches <meta property="og:description"> with 3.5s timeout (recovers full text & emails)
-               │
-               ▼
-[Gemini Structured Batch Classification]
-  ├── Verifies genuine hiring post (filters out job seekers, advice, bootcamps)
-  ├── Extracts exact apply email or application link
-  ├── Scores candidate fit (1–10) with reasoning
-  └── Drafts cold outreach pitch + selects CV (BACKEND vs. AI_ML)
-               │
-               ▼
-[Atomic Database Persistence]
-  ├── Upserts hiring matches (isHiringPost = true) into Post
-  ├── Records rejected keys in SeenKey (avoids re-evaluating)
-  └── Prunes SeenKey records older than 45 days
-               │
-               ▼
-[Daily Email Digest & Dashboard Update]
-  ├── Sends HTML digest to your configured email
-  └── Marks emailedAt on successful delivery
+Settings gate
+  personal experience, skills, and ranking prompt must be non-empty
+        │
+        ▼
+SerpApi Google search
+  queries.json, capped by MAX_QUERIES_PER_RUN
+        │
+        ▼
+Dedupe
+  LinkedIn activity IDs are 64-bit snowflakes; posted time is id >> 22
+  Posts older than MAX_POST_AGE_DAYS are dropped
+  Keys already in Post or SeenKey are skipped
+        │
+        ▼
+Enrich
+  Best-effort fetch of og:description (3.5s timeout)
+        │
+        ▼
+Gemini
+  System prompt = fixed rules + your ranking rubric + your profile and skills
+  Structured JSON, validated with Zod
+        │
+        ▼
+Save
+  Hiring posts go to Post
+  Everything else is a SeenKey so it is not scored again
+        │
+        ▼
+Email
+  Posts with fitScore >= MIN_SCORE that have not been emailed yet
+  DRY_RUN writes out/preview.html and does not send
 ```
+
+Search queries live in [`queries.json`](queries.json), not in Settings. The file shipped in the repo targets Nepal / Kathmandu backend, full-stack, and AI roles. Replace those strings with your city, your stack, and the job boards you care about before you spend SerpApi credit.
 
 ---
 
-## 🚀 Setup & Local Development
+## Prerequisites
 
-### 1. Prerequisites
+- Node.js 20 or 22
+- A [Neon](https://neon.tech) Postgres database
+- A [SerpApi](https://serpapi.com) key
+- A [Gemini](https://aistudio.google.com) API key
+- A Google account you will use as the only owner, plus a Google Cloud OAuth client
+- A Gmail account with 2-Step Verification, if you want the digest email
 
-- Node.js 18+ (tested on Node 20 & 22)
-- npm or pnpm
+---
 
-### 2. Clone and Install Dependencies
+## 1. Clone and install
 
 ```bash
-git clone https://github.com/bishesmaharjan/hiring-radar.git
+git clone https://github.com/Bishes-Maharjan/hiring-radar.git
 cd hiring-radar
 npm install
 ```
 
-### 3. Configure Environment Variables
+---
 
-Copy `.env.example` to `.env`:
+## 2. Environment file
 
 ```bash
 cp .env.example .env
 ```
 
-Fill in the credentials:
+Fill every value below. The app refuses to boot in normal mode if owner auth, `CRON_SECRET`, `SERPAPI_KEY`, or `GEMINI_API_KEY` is missing.
 
 ```env
-# Database (Neon Postgres)
-DATABASE_URL="postgresql://user:password@ep-sample-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require"
+DEMO_MODE="false"
 
-# SerpApi Key (https://serpapi.com)
+# Pooled Neon URL. Include sslmode=require.
+DATABASE_URL="postgresql://user:password@ep-example-pooler.region.aws.neon.tech/neondb?sslmode=require"
+
+# The only Google account that can open the dashboard.
+OWNER_EMAIL="you@gmail.com"
+# openssl rand -base64 33
+AUTH_SECRET="paste_a_long_random_string"
+AUTH_GOOGLE_ID="your-client-id.apps.googleusercontent.com"
+AUTH_GOOGLE_SECRET="your-client-secret"
+
 SERPAPI_KEY="your_serpapi_key"
-
-# Google Gemini API Key (https://aistudio.google.com)
-GEMINI_API_KEY="your_gemini_api_key"
+GEMINI_API_KEY="your_gemini_key"
 GEMINI_MODEL="gemini-2.5-flash"
 
-# Dashboard Password
-DASHBOARD_PASSWORD="choose_a_strong_password"
+# Same value on Vercel. Vercel Cron sends it as Authorization: Bearer <CRON_SECRET>.
+CRON_SECRET="another_long_random_string"
 
-# Cron API Secret
-CRON_SECRET="generate_a_random_secret_token"
+SMTP_USER="you@gmail.com"
+SMTP_PASS="16_character_gmail_app_password"
+MAIL_FROM="Hiring Radar <you@gmail.com>"
+MAIL_TO="you@gmail.com"
 
-# Email Delivery (Gmail App Password)
-SMTP_USER="your_email@gmail.com"
-SMTP_PASS="your_16_character_gmail_app_password"
-MAIL_FROM="Hiring Radar <your_email@gmail.com>"
-MAIL_TO="your_email@gmail.com"
-
-# Settings
+SEARCH_NUM="20"
 MAX_QUERIES_PER_RUN="6"
 MAX_POST_AGE_DAYS="5"
 MIN_SCORE="6"
 ALWAYS_SEND="false"
-DRY_RUN="false"
+DRY_RUN="true"
 NEXT_PUBLIC_APP_URL="http://localhost:3000"
 ```
 
-### 4. Push Database Schema & Seed Local Data
+Start with `DRY_RUN="true"`. The first runs then read [`fixtures/sample-results.json`](fixtures/sample-results.json) instead of SerpApi, and write the email to `out/preview.html` instead of sending it. Gemini is still called unless you are only clicking around seeded posts.
+
+`DEMO_MODE="true"` is a public read-only showcase. It refuses to start if real SerpApi, Gemini, SMTP, cron, or Google client secrets are present. Leave it `"false"` for a personal deploy.
+
+---
+
+## 3. Google sign-in (one owner)
+
+The dashboard does not use a shared password. [`src/lib/auth/oauth-check.ts`](src/lib/auth/oauth-check.ts) allows a sign-in only when all of these are true:
+
+- the provider is Google
+- Google says `email_verified` is true
+- the email matches `OWNER_EMAIL` exactly (case-insensitive)
+
+Anyone else sees "Access denied" on `/login`.
+
+Create the OAuth client:
+
+1. Open [Google Cloud Console](https://console.cloud.google.com/) and create a project.
+2. Configure the OAuth consent screen. External is fine. Add your own Gmail as a test user while the app is in testing.
+3. Create an OAuth client ID of type **Web application**.
+4. Authorized JavaScript origins:
+   - `http://localhost:3000`
+   - `https://your-app.vercel.app` (after you know the URL)
+5. Authorized redirect URIs:
+   - `http://localhost:3000/api/auth/callback/google`
+   - `https://your-app.vercel.app/api/auth/callback/google`
+6. Copy the client ID into `AUTH_GOOGLE_ID` and the client secret into `AUTH_GOOGLE_SECRET`.
+7. Set `OWNER_EMAIL` to that same Gmail address.
+
+Generate `AUTH_SECRET` with:
 
 ```bash
-# Push schema to your Neon database
+openssl rand -base64 33
+```
+
+---
+
+## 4. Database
+
+In the Neon console, copy the **pooled** connection string into `DATABASE_URL`.
+
+Push the schema (four tables: `Post`, `SeenKey`, `Run`, `Settings`):
+
+```bash
 npm run prisma:push
-
-# Seed with 5 realistic Kathmandu developer posts & a sample run log
-npm run seed
 ```
 
-### 5. Run the Test Suite
+Do not point this at a database you share with another app. `db push` updates this schema in place.
 
-```bash
-npm test
-```
+`npm run seed` inserts a handful of sample Kathmandu posts and a sample run. The draft emails in that seed were written for the original author. Skip it if you want an empty dashboard. It does not fill Settings and it does not delete posts other than its own sample keys.
 
-Runs all 25 automated Vitest unit and integration tests covering:
+`npm run seed:demo` wipes posts, runs, seen keys, and settings. It exits immediately unless `DEMO_MODE=true`, so it will not wipe a personal database by accident. Use it only on a separate demo database.
 
-- Deduplication and 64-bit snowflake date derivation
-- Age filtering and wrapped URL hashing
-- LLM structured schema validation
-- HTML digest generation and 1-Click Gmail Apply URL builder
-- Environment parsing and type coercion
-- Fixture loading and `out/preview.html` generation
-- Authenticated `POST /api/cron/run` route tests
+---
 
-### 6. Start the Development Server
+## 5. Fill Settings before the first run
+
+Start the app:
 
 ```bash
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). You will be greeted by the password gate. Enter your `DASHBOARD_PASSWORD` to explore the dashboard.
+Open [http://localhost:3000](http://localhost:3000) and sign in with the owner Google account.
+
+Go to **Settings** and save all three of these. **Run Pipeline Now** and the daily cron both return an error until they are non-empty:
+
+| Field | What Gemini does with it |
+| --- | --- |
+| Personal description | Experience and projects. Injected as `<candidate_profile>`. Tell it which project to mention for which kind of role. |
+| Skills | Tools you can actually talk about. Injected as `<skills>`. |
+| Ranking prompt | The 1–10 rubric only. Injected as `<ranking_rubric>`. The box starts with the shipped rubric. **Reset to shipped rubric** restores that text. You still have to press **Save Settings**. |
+
+Also fill your name, email, education, and the role you are seeking. Those are written into the drafted application email. Add a portfolio URL only if you want it in the sign-off.
+
+The shipped rubric is a junior/mid software rubric (NestJS, Next.js, Python/RAG score high; senior-only roles score low). Rewrite the score bands for your level and your stack. Do not paste instructions that change the JSON shape. The model is still required to return the schema in code.
+
+Edit [`queries.json`](queries.json) so the searches match the rubric. A rubric that prefers Go jobs in Berlin will still only see whatever Google queries you listed.
 
 ---
 
-## 🧪 Testing in DRY_RUN Mode
+## 6. Gmail app password
 
-To test the entire pipeline locally without spending SerpApi quota or sending actual emails:
+The digest is sent with Nodemailer through Gmail. Your normal password will not work.
 
-1. Set `DRY_RUN="true"` in `.env`.
-2. Click **"Run Pipeline Now"** on the dashboard (or run the pipeline script).
-3. The pipeline will:
-   - Load real LinkedIn results from `fixtures/sample-results.json`.
-   - Run deduplication, age filtering, and Gemini classification.
-   - Save hiring posts to your database.
-   - Render the HTML email and write it to `out/preview.html`.
-   - Skip sending network emails via Gmail SMTP.
-4. Open `out/preview.html` in your browser to inspect the digest email.
+1. Turn on [2-Step Verification](https://myaccount.google.com/security).
+2. Open [App passwords](https://myaccount.google.com/apppasswords).
+3. Create one named `Hiring Radar`.
+4. Paste the 16-character code into `SMTP_PASS` with the spaces removed.
+5. Set `SMTP_USER` and `MAIL_TO` to that mailbox.
+
+`ALWAYS_SEND=false` means a day with no new matches and no errors sends nothing. Set it to `true` only if you want a mail even when the run found nothing.
 
 ---
 
-## ✉️ Obtaining a Gmail App Password
+## 7. Try a run without spending SerpApi
 
-1. Go to your [Google Account Security Settings](https://myaccount.google.com/security).
-2. Ensure **2-Step Verification** is turned ON.
-3. In the search bar at the top, search for **App passwords**.
-4. Create a new app password named `"Hiring Radar"`.
-5. Google will display a 16-character code (e.g., `abcd efgh ijkl mnop`).
-6. Paste this code without spaces into `SMTP_PASS` in your `.env`.
+With `DRY_RUN="true"` and Settings saved:
 
----
+1. Click **Run Pipeline Now** on the dashboard.
+2. Confirm the button reports how many posts were evaluated.
+3. Open `out/preview.html` for the email.
+4. Open `/runs` for the run row.
 
-## ☁️ Deployment Guide
+If the button says `Fill Settings before running the pipeline`, one of experience, skills, or the ranking prompt is still blank. Save Settings and try again.
 
-### Deploying to Vercel
+When the preview looks right, set `DRY_RUN="false"` and run once for real. That spends SerpApi searches.
 
-1. Push your repository to GitHub.
-2. Import the project into [Vercel](https://vercel.com).
-3. Under **Settings &rarr; Environment Variables**, add all keys from your `.env`:
-   - `DATABASE_URL` (use your pooled Neon connection string)
-   - `SERPAPI_KEY`
-   - `GEMINI_API_KEY`
-   - `GEMINI_MODEL` (`gemini-2.5-flash`)
-   - `DASHBOARD_PASSWORD`
-   - `CRON_SECRET`
-   - `SMTP_USER`
-   - `SMTP_PASS`
-   - `MAIL_FROM`
-   - `MAIL_TO`
-   - `MAX_QUERIES_PER_RUN` (`6`)
-   - `MAX_POST_AGE_DAYS` (`5`)
-   - `MIN_SCORE` (`6`)
-   - `ALWAYS_SEND` (`false`)
-   - `DRY_RUN` (`false`)
-   - `NEXT_PUBLIC_APP_URL` (`https://your-app.vercel.app`)
-4. Deploy the application.
-
-### Configuring GitHub Actions Daily Cron
-
-1. In your GitHub repository, navigate to **Settings &rarr; Secrets and variables &rarr; Actions**.
-2. Add the following repository secrets:
-   - `APP_URL`: Your deployed Vercel URL (e.g., `https://hiring-radar.vercel.app`).
-   - `CRON_SECRET`: The exact secret token configured in your Vercel environment.
-3. The workflow file [`.github/workflows/daily-run.yml`](.github/workflows/daily-run.yml) is already configured:
-   - Scheduled for `15 1 * * *` (01:15 UTC, exactly **07:00 AM Nepal Time**).
-   - Can also be manually triggered anytime via the **Actions** tab in GitHub (**Workflow Dispatch**).
+Posts at or above `MIN_SCORE` (default 6) are the ones eligible for the digest. Lower scores are still stored so you can read them on the dashboard.
 
 ---
 
-## 📋 Final Manual Verification Checklist
+## 8. Tests
 
-Before leaving the app on autopilot, run through this quick checklist:
+```bash
+npm test
+```
 
-- [ ] **Database Connection:** Run `npm run prisma:push` and verify tables (`Post`, `SeenKey`, `Run`) appear in your Neon console.
-- [ ] **Seed Data:** Run `npm run seed` and verify 5 posts load on `http://localhost:3000`.
-- [ ] **Authentication Gate:** Visit `http://localhost:3000` in an incognito window. Ensure you are redirected to `/login` and can log in with `DASHBOARD_PASSWORD`.
-- [ ] **Optimistic UI:** Test clicking **Save**, **Mark Applied**, and **Dismiss** on a post card. Ensure the status updates instantly.
-- [ ] **1-Click Apply with Gmail:** Click the red **"1-Click Apply with Gmail"** button on an email-based post card. Verify it opens Gmail Web with the recipient, customized subject, and pitch body filled in.
-- [ ] **Filter Controls:** Test searching for `"FastAPI"`, filtering by `Work Mode: Remote`, and sorting by `Highest score`.
-- [ ] **Execution History:** Visit `/runs` and verify the seed run log is visible with query counts and durations.
-- [ ] **Manual Pipeline Trigger:** Click **"Run Pipeline Now"** in `DRY_RUN="true"` mode. Verify the status updates to success and `out/preview.html` is generated.
-- [ ] **Vercel & GitHub Secrets:** Verify `APP_URL` and `CRON_SECRET` are identical in both Vercel environment settings and GitHub Actions repository secrets.
-- [ ] **Manual Cron Trigger:** Go to GitHub &rarr; Actions &rarr; "Daily Hiring Radar Pipeline" &rarr; **Run workflow**. Verify the job completes with HTTP 200 in ~15 seconds.
+Vitest covers dedupe and snowflake dates, classification schema, the digest email, env parsing, dry-run fixtures, the cron bearer check, and the Settings gate (a cron call with an empty profile returns 400 and does not start a run).
 
 ---
 
-## 🛡️ License
+## 9. Deploy on Vercel
 
-MIT License. Built for junior developers striving to stand out in the tech ecosystem.
+1. Push the repo to GitHub and import it in [Vercel](https://vercel.com).
+2. Add every variable from `.env`. Use the pooled Neon URL. Set:
+   - `DRY_RUN=false`
+   - `DEMO_MODE=false`
+   - `NEXT_PUBLIC_APP_URL=https://your-app.vercel.app` (no trailing path)
+3. Add the production redirect URI in Google Cloud: `https://your-app.vercel.app/api/auth/callback/google`.
+4. Deploy.
+
+The daily schedule is [`vercel.json`](vercel.json):
+
+```json
+{ "path": "/api/cron/run", "schedule": "15 1 * * *" }
+```
+
+That is 01:15 UTC, once a day. On Vercel, if `CRON_SECRET` is set, Cron sends `Authorization: Bearer <CRON_SECRET>`. The route rejects anything else. There is no separate GitHub Actions workflow in this repo. The cron entry in `vercel.json` is the scheduler.
+
+After deploy:
+
+- Sign in with `OWNER_EMAIL`.
+- Confirm Settings still show your experience, skills, and ranking prompt (they live in Neon, not in the Vercel env).
+- Trigger **Run workflow** is not required. To force a run server-side:
+
+```bash
+curl -X POST "$NEXT_PUBLIC_APP_URL/api/cron/run" \
+  -H "Authorization: Bearer $CRON_SECRET"
+```
+
+A `400` body that mentions personal experience, skills, or ranking prompt means Settings are empty in that database. A `401` means `CRON_SECRET` does not match.
+
+---
+
+## 10. Make it yours
+
+Checklist for a clone, in order:
+
+- [ ] Own Neon database, SerpApi key, and Gemini key. Do not reuse someone else's.
+- [ ] `OWNER_EMAIL` is your Google account, and the OAuth redirect URIs include localhost and production.
+- [ ] `npm run prisma:push` succeeded.
+- [ ] Settings saved: experience, skills, ranking prompt, name, and the email drafts should use.
+- [ ] `queries.json` rewritten for your market. `MAX_QUERIES_PER_RUN` times 30 stays under your SerpApi monthly cap.
+- [ ] One `DRY_RUN=true` run, then `out/preview.html` read.
+- [ ] `DRY_RUN=false` only after that.
+- [ ] Vercel env matches `.env`, including `CRON_SECRET` and `NEXT_PUBLIC_APP_URL`.
+- [ ] Production Google redirect URI added.
+- [ ] Signed in on the deployed URL as the owner, and a manual run or cron curl returned 200.
+
+---
+
+## Troubleshooting
+
+**The app will not start and names a missing env var.** Normal mode requires `OWNER_EMAIL`, `AUTH_SECRET`, both Google OAuth values, `CRON_SECRET`, `SERPAPI_KEY`, and `GEMINI_API_KEY`. Demo mode is the opposite: those secrets must be absent.
+
+**Google sign-in returns to `/login` with an error.** The account is not `OWNER_EMAIL`, the email is not verified, or the redirect URI in Google Cloud does not match the host you are on.
+
+**Run Pipeline Now fails immediately.** Read the message. `Fill Settings before running the pipeline` is the profile gate. A Gemini or SerpApi error is printed after the run starts and is also stored on the `Run` row (`/runs`).
+
+**Cron returns 401.** The bearer token and `CRON_SECRET` differ, or the header is not `Authorization: Bearer <secret>`.
+
+**Cron returns 400.** Settings in the database attached to that deploy are missing experience, skills, or the ranking prompt.
+
+**No email arrived.** `DRY_RUN` is still true, `SMTP_PASS` is not an app password, nothing scored at or above `MIN_SCORE`, or `ALWAYS_SEND` is false and the run found nothing new. Check `out/preview.html` locally, or the `emailSent` flag on `/runs`.
+
+**The same posts never show up again.** That is the seen-key filter. A post is skipped for 45 days after it is scored or rejected.
+
+**Scores ignore my stack.** The ranking prompt and `queries.json` are separate. Update both, then run again. Old posts keep the score they were given. New posts pick up the new rubric.

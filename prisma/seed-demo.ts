@@ -56,6 +56,10 @@ async function main() {
       personalDescription: `[DEMO SHOWCASE: Synthetically generated profile for demonstration purposes]
 Core stack: TypeScript, NestJS, Next.js, Node.js, Python, PostgreSQL, Prisma, vector search with Pinecone.
 Specializes in building robust APIs, background workers, and AI workflow automations.`,
+      skills:
+        "TypeScript, NestJS, Next.js, Node.js, PostgreSQL, Prisma, Python, Pinecone",
+      rankingPrompt:
+        "Score 9-10 for junior NestJS or Next.js roles. Score 1-3 for senior-only roles requiring 5+ years.",
     },
   });
 

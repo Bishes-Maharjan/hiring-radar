@@ -78,5 +78,7 @@ model Settings {
   linkedinUrl         String   @default("")
   portfolioUrl        String?
   personalDescription String   @default("") @db.Text
+  skills              String   @default("") @db.Text
+  rankingPrompt       String   @default("") @db.Text
   updatedAt           DateTime @updatedAt
 }

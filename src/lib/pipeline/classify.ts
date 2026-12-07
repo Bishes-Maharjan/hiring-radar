@@ -8,6 +8,7 @@ import {
 } from "./types";
 import { getSettings, EMPTY_SETTINGS } from "../db/repository";
 import { Settings } from "@prisma/client";
+import { DEFAULT_RANKING_PROMPT } from "./default-ranking-prompt";
 
 /**
  * Strict response schema for Gemini Structured Output (Grammar-Constrained Decoding).
@@ -103,6 +104,8 @@ function buildSystemInstruction(s: Settings | typeof EMPTY_SETTINGS): string {
     .filter(Boolean)
     .join("\n");
 
+  const rankingRubric = s.rankingPrompt.trim() || DEFAULT_RANKING_PROMPT;
+
   return `You evaluate LinkedIn posts and write job-application outreach emails on behalf of ONE candidate, described in <candidate_profile>.
 Goal:
 1. Determine if the post is a genuine active hiring offer for a SOFTWARE CODING role (developer, engineer, programmer, DevOps, data engineer, AI/ML engineer). Non-coding roles (sales, CSR, marketing, HR, design, accounting, etc.) must ALWAYS be classified as isHiringPost: false, even if the employer is an IT/tech company.
@@ -126,20 +129,11 @@ Goal:
    - If no address or link is present, set applyMethod.type to "unknown" and value to null.
 3. Fit Scoring (1 to 10):
    CRITICAL: Only SOFTWARE CODING roles qualify for scoring. Non-coding roles (sales, CSR, marketing, HR, etc.) must NEVER reach this step — they should already be isHiringPost: false.
-   - Score 9-10 (Direct domain match):
-     * Junior/Mid Backend (NestJS, Node.js, PostgreSQL) or AI Engineer (FastAPI, Python, RAG, LLM) in Nepal or Remote.
-     * Full-Stack Developer Intern / Junior matching candidate's core stack (Next.js, React, Node.js, TypeScript).
-     * AI/ML Intern / Junior (Python, Whisper, RAG, LLM, Computer Vision).
-   - Score 7-8 (Strong stack overlap):
-     * Full-Stack TypeScript / Web developer roles, Python automation / n8n roles, or backend roles with slight stack overlap (Express, Django, Flask, Vue).
-     * General Web Development Internships with JavaScript / TypeScript / Python.
-   - Score 6 (Developer internship in a different coding stack):
-     * Coding internships or fresher developer roles in stacks outside the candidate's expertise but still software engineering (e.g. Java / Spring Boot internship, PHP / Laravel internship, C# / .NET internship, Mobile / Flutter internship, Go internship, QA automation internship).
-   - Score 4-5:
-     * Mid-level coding roles requiring 3-4 years of experience, or coding roles with unrelated stacks and no intern/junior openings.
-   - Score 1-3:
-     * Senior / Lead / Staff coding roles requiring 5+ years of experience.
-     * Any role that slipped through but is NOT actually a coding job.
+   Apply the rubric in <ranking_rubric> exactly. Scores are integers from 1 to 10. Do not invent a different scale.
+
+<ranking_rubric>
+${rankingRubric}
+</ranking_rubric>
 
 ## MANDATORY RULES FOR EMAIL DRAFTING (draftSubject, draftBody):
 CRITICAL REQUIREMENT:
@@ -178,6 +172,10 @@ Education: ${s.education}
 Seeking: ${s.seeking}
 Contact: ${contactLine}${portfolioLine}
 CV: attached to the email
+
+<skills>
+${s.skills}
+</skills>
 
 ${s.personalDescription}
 </candidate_profile>

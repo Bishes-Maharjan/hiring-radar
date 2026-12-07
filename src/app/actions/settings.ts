@@ -24,7 +24,9 @@ export async function updateSettingsAction(formData: FormData): Promise<void> {
     githubUrl: getString("githubUrl") || undefined,
     linkedinUrl: getString("linkedinUrl") || undefined,
     portfolioUrl: getString("portfolioUrl") || null,
-    personalDescription: getString("personalDescription") || undefined,
+    personalDescription: getString("personalDescription") ?? "",
+    skills: getString("skills") ?? "",
+    rankingPrompt: getString("rankingPrompt") ?? "",
   });
 
   revalidatePath("/");

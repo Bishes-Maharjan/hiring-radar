@@ -29,6 +29,9 @@ export default async function SettingsPage() {
 
 Core Stack: TypeScript, Node.js, Next.js, Python, PostgreSQL, Prisma, Pinecone RAG.
 Specializes in building robust APIs, background workers, and AI workflow automations.`,
+      skills: "TypeScript, NestJS, Next.js, PostgreSQL, Prisma, Python",
+      rankingPrompt:
+        "Score 9-10 for junior backend and AI roles matching the skills list. Score 1-3 for senior-only roles.",
       updatedAt: new Date(),
     }
     : dbSettings;
@@ -47,7 +50,7 @@ Specializes in building robust APIs, background workers, and AI workflow automat
         <p className="text-xs text-slate-500 mt-0.5">
           {inDemo
             ? "Displaying synthetic demonstration profile. Form inputs and settings saving are disabled in demo mode."
-            : "Your details are injected into the AI system prompt for tailored email drafts."}
+            : "Experience, skills, and the ranking prompt are injected into every Gemini classification. A pipeline run is refused until all three are saved."}
         </p>
       </div>
 

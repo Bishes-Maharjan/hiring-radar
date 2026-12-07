@@ -3,6 +3,11 @@ import crypto from "crypto";
 import { getConfig } from "@/lib/pipeline/config";
 import { runDailyPipeline } from "@/lib/pipeline/runDaily";
 import { isDemoMode } from "@/lib/auth/demo";
+import { getSettings } from "@/lib/db/repository";
+import {
+  missingProfileFields,
+  profileGateMessage,
+} from "@/lib/pipeline/profile-gate";
 
 // Explicitly configure Vercel Serverless maximum duration
 export const maxDuration = 60;
@@ -64,6 +69,13 @@ export async function POST(request: NextRequest) {
       },
       { status: 401 },
     );
+  }
+
+  const missing = missingProfileFields(await getSettings());
+  if (missing.length > 0) {
+    const message = profileGateMessage(missing);
+    console.warn(`⛔ Cron refused: ${message}`);
+    return NextResponse.json({ success: false, error: message }, { status: 400 });
   }
 
   console.log(
