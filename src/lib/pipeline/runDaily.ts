@@ -80,7 +80,7 @@ export async function runDailyPipeline(): Promise<PipelineRunResult> {
       // 6. Gemini Batch Classification & Scoring
       const { hiringPosts, nonHiringDedupeKeys, errors: geminiErrors } =
         await classifyCandidates(enriched);
-      hiringPostsCount = hiringPosts.length;
+      hiringPostsCount = hiringPosts.filter((p) => p.fitScore >= config.MIN_SCORE).length;
       if (geminiErrors?.length) {
         pipelineWarnings.push(...geminiErrors);
       }
