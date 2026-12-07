@@ -1,6 +1,6 @@
 # Hiring Radar
 
-Hiring Radar is a **single-owner** Next.js app. It searches Google for LinkedIn hiring posts, drops posts it has already seen, asks Gemini to score them against **your** profile, stores the matches, and emails you a daily digest.
+**Hiring Radar** is an autonomous, single-user Next.js application (App Router) designed to find, score, and surface hidden **LinkedIn hiring feed posts** (e.g. _"We're hiring a backend engineer, send your CV to..."_) rather than formal job board listings.
 
 It is not a multi-user product. One deploy, one Google account, one Neon database, one SerpApi key. If someone else wants it, they clone the repo and bring their own keys. Two people on the same deploy would share the SerpApi quota and write into the same tables.
 

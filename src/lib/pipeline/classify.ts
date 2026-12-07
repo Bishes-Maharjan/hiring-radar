@@ -155,6 +155,7 @@ For EVERY post where isHiringPost is true AND fitScore >= 5, you MUST generate d
    - Opening line: state who I am (${s.education} and ${s.seeking.toLowerCase().replace("roles at junior level", "developer")}) and the exact role applying for.
    - Evidence: 2 or 3 short sentences or bullets from the selected projects, each tied to a requirement in the post.
    - Close: say my CV is attached, include GitHub and LinkedIn, and state availability only if the profile gives it. One clear call to action (happy to do a technical discussion or take-home).${portfolioInstruction}
+   - Format: return a professional standard email draft body format, with proper spacing, line breaks, indentations etc. The format should be maintained at all cost preventing the email draft body from being a single clutered paragraph.
    - Sign-off:
 ${signOffLines}
 7. TONE:
