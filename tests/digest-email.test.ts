@@ -86,7 +86,7 @@ describe("Email Digest Generation", () => {
       "Gemini batch error: Resource exhausted",
     ];
 
-    const html = generateDigestHtml([], "http://localhost:3000", [], errors);
+    const html = generateDigestHtml([], "http://localhost:3000", [], [], errors);
 
     expect(html).toContain("Pipeline Run Failed / Encountered 2 API Error(s)");
     expect(html).toContain("HTTP 429 Too Many Requests");
